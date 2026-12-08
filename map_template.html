@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Around me: NW Leicestershire</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  :root {
+    --bg: #fbfaf7; --panel: #ffffff; --ink: #1f2328; --muted: #6b7280;
+    --line: #e6e3dc; --accent: #2f5d50; --hover: #f3f1ec;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 14px/1.4 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+  #app { display: grid; grid-template-columns: 340px 1fr; height: 100%; }
+  aside { display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--panel); min-height: 0; }
+  header { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0 0 2px; letter-spacing: -.01em; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  .controls { padding: 10px 16px; border-bottom: 1px solid var(--line); display: grid; gap: 8px; }
+  .controls input[type=search] { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; font: inherit; background: var(--bg); }
+  .controls label.range { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+  .controls input[type=range] { flex: 1; accent-color: var(--accent); }
+  .controls .row { display: flex; gap: 6px; }
+  .controls button { flex: 1; padding: 5px; border: 1px solid var(--line); background: var(--bg); border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; }
+  .controls button:hover { background: var(--hover); }
+  #layers { overflow-y: auto; padding: 4px 0 8px; border-bottom: 1px solid var(--line); max-height: 42%; }
+  .group { padding: 6px 16px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); display: flex; justify-content: space-between; cursor: pointer; user-select: none; }
+  .layer { display: flex; align-items: center; gap: 8px; padding: 3px 16px 3px 20px; cursor: pointer; }
+  .layer:hover { background: var(--hover); }
+  .layer input { margin: 0; accent-color: var(--accent); }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; border: 1px solid rgba(0,0,0,.25); }
+  .layer .name { flex: 1; }
+  .count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .layer.empty { opacity: .45; }
+  #listhead { padding: 8px 16px 4px; font-size: 12px; color: var(--muted); }
+  #list { overflow-y: auto; flex: 1; min-height: 0; }
+  .item { display: grid; grid-template-columns: 10px 1fr auto; gap: 8px; align-items: baseline; padding: 6px 16px; cursor: pointer; border-top: 1px solid var(--hover); }
+  .item:hover { background: var(--hover); }
+  .item .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .l { grid-column: 2; color: var(--muted); font-size: 12px; margin-top: -2px; }
+  .item .d { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 12px; }
+  #map { height: 100%; }
+  .leaflet-popup-content { font: 13px/1.4 ui-sans-serif, -apple-system, sans-serif; min-width: 220px; }
+  .pop h3 { margin: 0 0 2px; font-size: 14px; }
+  .pop .meta { color: var(--muted); font-size: 12px; margin-bottom: 6px; }
+  .pop table { border-collapse: collapse; width: 100%; }
+  .pop td { padding: 2px 0; vertical-align: top; }
+  .pop td:first-child { color: var(--muted); padding-right: 10px; white-space: nowrap; }
+  .home-pin { background: var(--accent); width: 16px; height: 16px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 1px var(--accent), 0 1px 4px rgba(0,0,0,.4); }
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; grid-template-rows: 55% 45%; }
+    aside { order: 2; border-right: 0; border-top: 1px solid var(--line); }
+    #layers { max-height: 35%; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <header>
+      <h1>Around me</h1>
+      <div class="sub" id="sub"></div>
+    </header>
+    <div class="controls">
+      <input type="search" id="q" placeholder="Filter by name, notes, address…">
+      <label class="range">Within <input type="range" id="radius" min="0.5" max="20" step="0.5" value="5"> <span id="rval"></span></label>
+      <div class="row"><button id="all">All layers</button><button id="none">None</button><button id="fit">Fit view</button></div>
+    </div>
+    <div id="layers"></div>
+    <div id="listhead"></div>
+    <div id="list"></div>
+  </aside>
+  <div id="map"></div>
+</div>
+<script>
+const DATA = /*__DATA__*/null;
+
+const HUES = { "Education": 215, "Heritage": 28, "Libraries": 280, "Local Government Areas": 0,
+  "Museums": 330, "Planning Applications": 0, "Police Stations": 235, "Waste & Recycling": 140 };
+const SKIP = new Set(["id","dataset","source_id","latitude","longitude","updated","type","title",
+  "distance","polygon","bounds","category","aks_id","href","entity","distance_squared"]);
+const SCHOOL_FLAGS = ["nursery","primary_","secondary","high","further","higher","special","specialist"];
+const DAYS = ["mon","tue","wed","thu","fri","sat","sun"];
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const msDate = v => { const m = /\/Date\((-?\d+)\)\//.exec(v); return m ? new Date(+m[1] * 1000).toLocaleDateString("en-GB", {year:"numeric", month:"short", day:"numeric"}) : v; };
+const label = k => k.replace(/_$/, "").replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+const truthy = v => v !== null && v !== undefined && v !== "" && v !== "0" && v !== 0 && v !== false;
+const safeUrl = u => /^https?:\/\//i.test(u) ? u : (/^www\./i.test(u) ? "https://" + u : null);
+
+// Many council records share one generic title ("Archaeological Interest",
+// "Litter Bin") or have none; name those by their notes/location instead.
+function nameRecords(layer) {
+  const freq = {};
+  for (const r of layer.results) { const t = (r.title || "").trim(); freq[t] = (freq[t] || 0) + 1; }
+  for (const r of layer.results) {
+    const t = (r.title || "").trim();
+    const fallback = [r.notes, r.location, (r.address || "").split("\n")[0]].map(v => (v || "").trim()).find(Boolean);
+    if ((!t || freq[t] > 3) && fallback) {
+      r._name = fallback.length > 80 ? fallback.slice(0, 77) + "…" : fallback;
+      r._named_by = r.notes && r.notes.trim() === fallback ? "notes" : "other";
+    } else {
+      r._name = t || layer.title;
+    }
+  }
+}
+
+function popupHtml(r, layer) {
+  const rows = [];
+  const flags = SCHOOL_FLAGS.filter(f => truthy(r[f])).map(label);
+  if (flags.length) rows.push(["Phase", flags.join(", ")]);
+  const hours = DAYS.filter(d => truthy(r["open_" + d])).map(d => `${label(d)} ${esc(r["open_" + d])}`);
+  for (const [k, v] of Object.entries(r)) {
+    if (SKIP.has(k) || SCHOOL_FLAGS.includes(k) || k.startsWith("open_") || !truthy(v)) continue;
+    let val;
+    if (k === "website") { const u = safeUrl(v); val = u ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(v)}</a>` : esc(v); }
+    else if (k === "email") val = `<a href="mailto:${esc(v)}">${esc(v)}</a>`;
+    else if (k === "telephone") val = `<a href="tel:${esc(String(v).replace(/\s/g, ""))}">${esc(v)}</a>`;
+    else if (typeof v === "string" && v.startsWith("/Date(")) val = esc(msDate(v));
+    else val = esc(v === "1" ? "Yes" : v).replace(/\n/g, "<br>");
+    rows.push([label(k), val]);
+  }
+  if (hours.length) rows.push(["Open", hours.join("<br>")]);
+  if (r.updated) rows.push(["Record updated", esc(msDate(r.updated))]);
+  const gmaps = `https://www.google.com/maps/search/?api=1&query=${r.latitude},${r.longitude}`;
+  return `<div class="pop"><h3>${esc(r._name)}</h3>
+    <div class="meta">${esc(layer.title)}${r.title && r.title.trim() !== r._name ? " (" + esc(r.title) + ")" : ""} · ${r.distance ?? "?"} km · <a href="${gmaps}" target="_blank" rel="noopener">directions</a></div>
+    <table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${v}</td></tr>`).join("")}</table></div>`;
+}
+
+function init() {
+  if (!DATA) { document.body.innerHTML = "<p style='padding:2em'>No data embedded. Run nwleics_weekly.py to generate map.html.</p>"; return; }
+  const home = DATA.location;
+  document.getElementById("sub").textContent = `${DATA.home.address || ""} · ${new Date(DATA.fetched_at).toLocaleDateString("en-GB")}`;
+
+  const canvas = L.canvas({ padding: 0.5 });
+  const map = L.map("map", { preferCanvas: true }).setView([home.lat, home.lon], 14);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+  L.marker([home.lat, home.lon], { icon: L.divIcon({ className: "", html: '<div class="home-pin"></div>', iconSize: [16, 16] }), zIndexOffset: 1000 })
+    .addTo(map).bindTooltip("Home");
+  const ring = L.circle([home.lat, home.lon], { radius: 5000, color: "#2f5d50", weight: 1, dashArray: "4 4", fill: false, interactive: false }).addTo(map);
+
+  // Colour each layer: hue from its group, lightness stepped within the group.
+  const layers = Object.values(DATA.layers).filter(l => l.group);
+  const byGroup = {};
+  layers.forEach(l => (byGroup[l.group] ??= []).push(l));
+  Object.entries(byGroup).forEach(([g, ls]) => ls.forEach((l, i) => {
+    const h = HUES[g] ?? (Object.keys(byGroup).indexOf(g) * 47) % 360;
+    l.color = `hsl(${h} ${g === "Local Government Areas" ? 0 : 65}% ${32 + (i * 40) / Math.max(ls.length, 2)}%)`;
+  }));
+
+  const state = { on: new Set(JSON.parse(localStorage.getItem("nwl-on") || "null") ?? layers.filter(l => !/Litter|Wards|Police/.test(l.title)).map(l => l.id)), q: "", radius: 5 };
+  const all = [];
+  for (const l of layers) {
+    nameRecords(l);
+    l.group_ = L.layerGroup();
+    for (const r of l.results) {
+      let m;
+      if (Array.isArray(r.polygon)) {
+        m = L.polygon(r.polygon, { color: "#555", weight: 1.5, fillOpacity: 0.04, renderer: canvas });
+      } else {
+        m = L.circleMarker([r.latitude, r.longitude], { radius: 6, color: "#fff", weight: 1.2, fillColor: l.color, fillOpacity: 0.9, renderer: canvas });
+      }
+      m.bindPopup(() => popupHtml(r, l), { maxWidth: 320 });
+      m.bindTooltip(esc(r._name), { direction: "top", offset: [0, -4] });
+      const text = Object.entries(r).filter(([k, v]) => !SKIP.has(k) && typeof v === "string").map(([, v]) => v).join(" ") + " " + (r.title || "");
+      all.push({ r, l, m, text: text.toLowerCase() });
+    }
+  }
+
+  const $layers = document.getElementById("layers");
+  function renderLayers() {
+    $layers.innerHTML = "";
+    for (const [g, ls] of Object.entries(byGroup)) {
+      const gh = document.createElement("div");
+      gh.className = "group";
+      gh.innerHTML = `<span>${esc(g)}</span><span>toggle</span>`;
+      gh.onclick = () => { const anyOff = ls.some(l => !state.on.has(l.id)); ls.forEach(l => anyOff ? state.on.add(l.id) : state.on.delete(l.id)); update(); };
+      $layers.append(gh);
+      for (const l of ls) {
+        const row = document.createElement("label");
+        row.className = "layer" + (l.results.length ? "" : " empty");
+        row.innerHTML = `<input type="checkbox" data-id="${esc(l.id)}" ${state.on.has(l.id) ? "checked" : ""}>
+          <span class="dot" style="background:${l.color}"></span><span class="name">${esc(l.title)}</span>
+          <span class="count" data-id="${esc(l.id)}"></span>`;
+        row.querySelector("input").onchange = e => { e.target.checked ? state.on.add(l.id) : state.on.delete(l.id); update(); };
+        $layers.append(row);
+      }
+    }
+  }
+
+  const $list = document.getElementById("list");
+  function update() {
+    localStorage.setItem("nwl-on", JSON.stringify([...state.on]));
+    ring.setRadius(state.radius * 1000);
+    document.getElementById("rval").textContent = `${state.radius} km`;
+    const counts = {};
+    const visible = [];
+    for (const l of layers) l.group_.clearLayers();
+    for (const it of all) {
+      const ok = (it.r.distance ?? 0) <= state.radius && (!state.q || it.text.includes(state.q));
+      if (!ok) continue;
+      counts[it.l.id] = (counts[it.l.id] || 0) + 1;
+      if (!state.on.has(it.l.id)) continue;
+      it.l.group_.addLayer(it.m);
+      visible.push(it);
+    }
+    for (const l of layers) state.on.has(l.id) ? l.group_.addTo(map) : l.group_.remove();
+    document.querySelectorAll(".count").forEach(el => el.textContent = counts[el.dataset.id] || 0);
+    document.querySelectorAll(".layer input").forEach(cb => cb.checked = state.on.has(cb.dataset.id));
+    visible.sort((a, b) => (a.r.distance ?? 0) - (b.r.distance ?? 0));
+    document.getElementById("listhead").textContent = `${visible.length} places shown, nearest first`;
+    $list.innerHTML = "";
+    const frag = document.createDocumentFragment();
+    for (const it of visible.slice(0, 500)) {
+      const d = document.createElement("div");
+      d.className = "item";
+      d.innerHTML = `<span class="dot" style="background:${it.l.color}"></span><span class="t">${esc(it.r._name)}</span>
+        <span class="d">${it.r.distance ?? ""} km</span><span class="l">${esc(it.l.title)}${it.r.notes && it.r._named_by !== "notes" ? " · " + esc(it.r.notes) : ""}</span>`;
+      d.onclick = () => {
+        const ll = it.m.getBounds ? it.m.getBounds().getCenter() : it.m.getLatLng();
+        map.flyTo(ll, Math.max(map.getZoom(), 16), { duration: 0.6 });
+        setTimeout(() => it.m.openPopup(), 650);
+      };
+      frag.append(d);
+    }
+    $list.append(frag);
+  }
+
+  renderLayers();
+  document.getElementById("q").oninput = e => { state.q = e.target.value.trim().toLowerCase(); update(); };
+  const $r = document.getElementById("radius");
+  $r.oninput = e => { state.radius = +e.target.value; update(); };
+  document.getElementById("all").onclick = () => { layers.forEach(l => state.on.add(l.id)); update(); };
+  document.getElementById("none").onclick = () => { state.on.clear(); update(); };
+  document.getElementById("fit").onclick = () => map.fitBounds(ring.getBounds(), { padding: [20, 20] });
+  update();
+}
+init();
+</script>
+</body>
+</html>

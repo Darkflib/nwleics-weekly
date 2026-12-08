@@ -1,0 +1,7 @@
+.env
+# snapshots contain your address and coordinates
+nwleics-data/
+*.json
+map.html
+__pycache__/
+.DS_Store
