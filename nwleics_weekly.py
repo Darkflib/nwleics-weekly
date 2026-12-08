@@ -10,9 +10,12 @@ Collects:
     constituency, local news
   * every "My Nearest" layer (/data/<layer>.json), everything within --radius km
 
-Writes <out>/YYYY-MM-DD.json, <out>/latest.json and <out>/map.html (an
-interactive map, built from map_template.html next to this script), and prints
-a summary that includes anything new in each layer since the previous snapshot.
+Writes to <out>:
+  YYYY-MM-DD.json, latest.json   the full snapshot
+  index.html                     bin dates, representatives, news and what's new
+                                 (from summary_template.html next to this script)
+  map.html                       interactive map of every layer (map_template.html)
+and prints a coloured summary, including anything new since the previous run.
 
 Configuration comes from command-line flags, then environment variables, then
 a .env file next to this script (see .env.example):
@@ -218,14 +221,30 @@ def fetch_layers(c: Client, radius: float, cap: int) -> dict:
     return out
 
 
-def write_map(snap: dict, dest: Path) -> bool:
-    tpl = Path(__file__).with_name("map_template.html")
+def write_page(template: str, data: dict, dest: Path) -> bool:
+    """Embed data into a template next to this script; skip if it's missing."""
+    tpl = Path(__file__).with_name(template)
     if not tpl.exists():
         return False
     # "</" would let data close the <script> tag early
-    data = json.dumps(snap, ensure_ascii=False).replace("</", "<\\/")
-    dest.write_text(tpl.read_text().replace("/*__DATA__*/null", data, 1))
+    blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
+    dest.write_text(tpl.read_text().replace("/*__DATA__*/null", blob, 1))
     return True
+
+
+def summary_page_data(snap: dict, new: dict) -> dict:
+    """The summary page only needs the home section and display names of new items."""
+    by_title = {l["title"]: l for l in snap["layers"].values()}
+    named = {}
+    for title, items in new.items():
+        layer = by_title.get(title)
+        named[title] = [
+            {"name": display_name(r, layer) if layer else r.get("title", "?"),
+             "distance": r.get("distance"), "url": r.get("url")}
+            for r in items
+        ]
+    return {"fetched_at": snap["fetched_at"], "property_id": snap["property_id"],
+            "home": snap["home"], "new": named}
 
 
 # --- diff / summary ----------------------------------------------------------
@@ -262,36 +281,84 @@ def display_name(r: dict, layer: dict) -> str:
     return title or layer.get("title", "?")
 
 
-def summarise(snap: dict, new: dict) -> str:
+# ANSI styles. Bin colours follow the containers themselves.
+STYLE = {"title": "1", "head": "1;36", "dim": "2", "soon": "1;33", "new": "32", "err": "31"}
+BIN_STYLE = {"refuse": "1", "redbox": "31", "yellowbag": "33", "bluebag": "34", "gardenwaste": "32"}
+
+
+def use_colour(mode: str) -> bool:
+    if mode != "auto":
+        return mode == "always"
+    if os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("FORCE_COLOR"):
+        return True
+    return sys.stdout.isatty() and os.environ.get("TERM") != "dumb"
+
+
+def bin_key(c: dict) -> str:
+    """'recycling redbox' -> 'redbox'; falls back to the type name."""
+    for k in c.get("kind", "").split():
+        if k in BIN_STYLE:
+            return k
+    return re.sub(r"\W", "", c.get("type", "").lower())
+
+
+def relative_day(iso: str | None, today: dt.date) -> str:
+    if not iso:
+        return ""
+    n = (dt.date.fromisoformat(iso) - today).days
+    return {0: "today", 1: "tomorrow"}.get(n, f"in {n} days" if n > 1 else f"{-n} days ago")
+
+
+def summarise(snap: dict, new: dict, colour: bool = False) -> str:
+    def c(text: str, style: str) -> str:
+        return f"\033[{style}m{text}\033[0m" if colour and style else text
+
     h = snap["home"]
-    lines = [f"NWLeics snapshot {snap['fetched_at']}", f"  {h['address']}", ""]
-    lines.append("Bin collections:")
-    for c in h["collections"]:
-        lines.append(f"  {c['date'] or c['label']:<12} {c['type']}")
+    today = dt.date.fromisoformat(snap["fetched_at"][:10])
+    lines = [c(f"NWLeics snapshot {snap['fetched_at']}", STYLE["title"]), f"  {h['address']}", ""]
+
+    lines.append(c("Bin collections:", STYLE["head"]))
+    by_date: dict[str, list] = {}
+    for col in h["collections"]:
+        by_date.setdefault(col["date"] or col["label"], []).append(col)
+    for date, cols in by_date.items():
+        rel = relative_day(date if re.match(r"\d{4}-", date) else None, today)
+        when = dt.date.fromisoformat(date).strftime("%a %d %b") if rel else date
+        soon = rel in ("today", "tomorrow")
+        bins = ", ".join(c(col["type"], BIN_STYLE.get(bin_key(col), "")) for col in cols)
+        lines.append(f"  {c(f'{when:<10}', STYLE['soon'] if soon else '')} "
+                     f"{c(f'{rel:<11}', STYLE['soon'] if soon else STYLE['dim'])} {bins}")
     if not h["collections"]:
-        lines.append("  none listed (not a household collection address?)")
+        lines.append(c("  none listed (not a household collection address?)", STYLE["dim"]))
     lines.append("")
-    names = ", ".join(c["name"] for c in h["councillors"]) or "?"
-    lines.append(f"Ward: {h['ward']}   Councillor(s): {names}")
-    lines.append(f"MP: {h['mp']}   Constituency: {h['constituency']}")
+
+    names = ", ".join(x["name"] for x in h["councillors"]) or "?"
+    lines.append(f"{c('Ward:', STYLE['dim'])} {h['ward']}   {c('Councillor(s):', STYLE['dim'])} {names}")
+    lines.append(f"{c('MP:', STYLE['dim'])} {h['mp']}   {c('Constituency:', STYLE['dim'])} {h['constituency']}")
     lines.append("")
-    lines.append("Nearest:")
+
+    lines.append(c("Nearest:", STYLE["head"]))
     for layer in snap["layers"].values():
         if layer.get("error"):
-            lines.append(f"  {layer['title']:<38} ERROR {layer['error']}")
+            lines.append(f"  {layer['title']:<38} {c('ERROR ' + layer['error'], STYLE['err'])}")
         elif layer["results"]:
             r = layer["results"][0]
-            lines.append(f"  {layer['title']:<38} {display_name(r, layer)} ({r.get('distance', '?')} km)")
+            dist = c(f"({r.get('distance', '?')} km)", STYLE["dim"])
+            lines.append(f"  {layer['title']:<38} {display_name(r, layer)} {dist}")
     if new:
-        lines += ["", "New since last snapshot:"]
+        lines += ["", c("New since last snapshot:", STYLE["head"])]
         by_title = {l["title"]: l for l in snap["layers"].values()}
         for title, items in new.items():
             lines.append(f"  {title}:")
             layer = by_title.get(title, {})
             for r in items[:10]:
                 name = display_name(r, layer) if layer else r.get("title", "?")
-                extra = f" ({r['distance']} km)" if "distance" in r else ""
-                lines.append(f"    - {name}{extra}")
+                extra = c(f" ({r['distance']} km)", STYLE["dim"]) if "distance" in r else ""
+                lines.append(f"    {c('+', STYLE['new'])} {c(name, STYLE['new'])}{extra}")
+            if len(items) > 10:
+                lines.append(c(f"    … and {len(items) - 10} more", STYLE["dim"]))
     return "\n".join(lines)
 
 
@@ -321,6 +388,8 @@ def main() -> None:
     ap.add_argument("--max-per-layer", type=int, default=2000, help="cap per layer (default %(default)s)")
     ap.add_argument("--out", type=Path, default=Path(env("NWLEICS_OUT", "~/nwleics-data")).expanduser())
     ap.add_argument("--quiet", action="store_true", help="no summary on stdout")
+    ap.add_argument("--color", "--colour", choices=["auto", "always", "never"], default="auto",
+                    help="coloured summary (auto: only on a terminal; honours NO_COLOR)")
     args = ap.parse_args()
     if not args.id and not args.address:  # flags win; otherwise fall back to env/.env
         args.id, args.address = env("NWLEICS_PROPERTY_ID") or None, env("NWLEICS_ADDRESS") or None
@@ -355,11 +424,14 @@ def main() -> None:
     body = json.dumps(snap, indent=2, ensure_ascii=False)
     (args.out / f"{now.date().isoformat()}.json").write_text(body)
     latest.write_text(body)
-    has_map = write_map(snap, args.out / "map.html")
+    pages = [name for name, ok in (
+        ("index.html", write_page("summary_template.html", summary_page_data(snap, new), args.out / "index.html")),
+        ("map.html", write_page("map_template.html", snap, args.out / "map.html")),
+    ) if ok]
 
     if not args.quiet:
-        print(summarise(snap, new))
-        print(f"\nSaved to {args.out}" + (f"  (map: {args.out / 'map.html'})" if has_map else ""))
+        print(summarise(snap, new, use_colour(args.color)))
+        print(f"\nSaved to {args.out}" + (f"  (pages: {', '.join(pages)})" if pages else ""))
 
 
 if __name__ == "__main__":

@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bins &amp; local info</title>
+<style>
+  :root {
+    --bg: #f6f4ef; --card: #ffffff; --ink: #1d2125; --muted: #6a7078; --line: #e5e1d8;
+    --accent: #2f5d50; --soon: #fff4d6; --soon-ink: #7a5300;
+    --refuse: #2a2d31; --redbox: #c62f2f; --yellowbag: #e8b600; --bluebag: #2563c9; --gardenwaste: #3e7d3a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #15181b; --card: #1e2226; --ink: #e9e6df; --muted: #9aa0a7; --line: #2d3237;
+      --accent: #7fb8a6; --soon: #3a3220; --soon-ink: #f3cf73; --refuse: #8a9096; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 ui-sans-serif, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 14px; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
+  header h1 { margin: 0; font-size: 20px; letter-spacing: -.01em; }
+  header .sub { color: var(--muted); font-size: 13px; }
+  a { color: var(--accent); }
+  .btn { display: inline-block; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); text-decoration: none; font-size: 13px; color: var(--ink); }
+  .btn:hover { border-color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .card h2 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; }
+  .next { display: grid; gap: 10px; }
+  .next .when { font-size: 28px; font-weight: 650; letter-spacing: -.02em; line-height: 1.1; }
+  .next .date { color: var(--muted); }
+  .next.soon { background: var(--soon); border-color: transparent; }
+  .next.soon .when { color: var(--soon-ink); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px 6px 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-weight: 550; }
+  .next.soon .chip { background: rgba(255,255,255,.6); border-color: rgba(0,0,0,.06); }
+  @media (prefers-color-scheme: dark) { .next.soon .chip { background: rgba(0,0,0,.25); } }
+  .icon { width: 22px; height: 22px; flex: none; }
+  .upcoming { list-style: none; margin: 0; padding: 0; }
+  .upcoming li { display: grid; grid-template-columns: 112px 1fr; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); align-items: center; }
+  .upcoming li:first-child { border-top: 0; }
+  .upcoming .d { font-variant-numeric: tabular-nums; }
+  .upcoming .d small { display: block; color: var(--muted); font-size: 12px; }
+  .note { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 620px) { .grid2 { grid-template-columns: 1fr; } .next .when { font-size: 24px; } }
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  ul.plain { list-style: none; margin: 0; padding: 0; }
+  ul.plain li { padding: 6px 0; border-top: 1px solid var(--line); }
+  ul.plain li:first-child { border-top: 0; }
+  .meta { color: var(--muted); font-size: 12px; }
+  details summary { cursor: pointer; font-weight: 550; padding: 4px 0; }
+  details ul { margin: 4px 0 8px; padding-left: 18px; }
+  .warn { background: var(--soon); color: var(--soon-ink); padding: 10px 12px; border-radius: 8px; font-size: 13px; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script>
+const DATA = /*__DATA__*/null;
+
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const DAY = 864e5;
+const startOfDay = d => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const parseIso = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const fmt = (d, o) => d.toLocaleDateString("en-GB", o);
+
+// Containers: boxes and bags are drawn as such, wheelie bins as bins.
+const BINS = {
+  refuse:      { shape: "bin" },
+  gardenwaste: { shape: "bin" },
+  redbox:      { shape: "box" },
+  yellowbag:   { shape: "bag" },
+  bluebag:     { shape: "bag" },
+};
+function binKey(c) {
+  for (const k of (c.kind || "").split(/\s+/)) if (BINS[k]) return k;
+  return (c.type || "").toLowerCase().replace(/\W/g, "");
+}
+function icon(key) {
+  const col = `var(--${key}, var(--muted))`;
+  const shape = (BINS[key] || {}).shape || "bin";
+  const svg = {
+    bin: `<rect x="5" y="6" width="14" height="15" rx="2" fill="${col}"/><rect x="3.5" y="3.5" width="17" height="3" rx="1.2" fill="${col}"/><circle cx="8" cy="21.5" r="1.5" fill="${col}"/><circle cx="16" cy="21.5" r="1.5" fill="${col}"/>`,
+    box: `<path d="M3 8h18l-1.5 12.5a1.5 1.5 0 0 1-1.5 1.3H6a1.5 1.5 0 0 1-1.5-1.3z" fill="${col}"/><rect x="2" y="5.5" width="20" height="3" rx="1" fill="${col}" opacity=".75"/>`,
+    bag: `<path d="M7 7c0-2.5 2-4 5-4s5 1.5 5 4" stroke="${col}" stroke-width="2" fill="none"/><path d="M4.5 8h15l-1 12.2a2 2 0 0 1-2 1.8h-9a2 2 0 0 1-2-1.8z" fill="${col}"/>`,
+  }[shape];
+  return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${svg}</svg>`;
+}
+const chip = c => `<span class="chip">${icon(binKey(c))}${esc(c.type)}</span>`;
+function rel(d, today) {
+  const n = Math.round((d - today) / DAY);
+  return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n > 1 && n < 7 ? fmt(d, { weekday: "long" }) : `In ${n} days`;
+}
+
+function render() {
+  const app = document.getElementById("app");
+  if (!DATA) { app.innerHTML = "<p>No data embedded. Run nwleics_weekly.py to generate this page.</p>"; return; }
+  const h = DATA.home;
+  const today = startOfDay(new Date());
+  const fetched = new Date(DATA.fetched_at);
+  const ageDays = Math.floor((today - startOfDay(fetched)) / DAY);
+
+  // Group collections by date, dropping any that have passed since the snapshot.
+  const groups = [];
+  for (const c of h.collections || []) {
+    if (!c.date) continue;
+    const d = parseIso(c.date);
+    if (d < today) continue;
+    let g = groups.find(g => +g.d === +d);
+    if (!g) groups.push(g = { d, items: [] });
+    g.items.push(c);
+  }
+  groups.sort((a, b) => a.d - b.d);
+
+  let bins;
+  if (!(h.collections || []).length) {
+    bins = `<section class="card"><h2>Bin collections</h2><p class="meta">None listed for this address. It may not be on a household collection round.</p></section>`;
+  } else if (!groups.length) {
+    bins = `<section class="card"><h2>Bin collections</h2><div class="warn">All collection dates in this snapshot have passed. Run the script again to refresh.</div></section>`;
+  } else {
+    const [first, ...rest] = groups;
+    const soon = Math.round((first.d - today) / DAY) <= 1;
+    bins = `
+      <section class="card next ${soon ? "soon" : ""}">
+        <h2>Next collection</h2>
+        <div><div class="when">${esc(rel(first.d, today))}</div>
+          <div class="date">${esc(fmt(first.d, { weekday: "long", day: "numeric", month: "long" }))}</div></div>
+        <div class="chips">${first.items.map(chip).join("")}</div>
+      </section>
+      ${rest.length ? `<section class="card"><h2>After that</h2><ul class="upcoming">${rest.map(g => `
+        <li><span class="d">${esc(fmt(g.d, { weekday: "short", day: "numeric", month: "short" }))}<small>${esc(rel(g.d, today))}</small></span>
+        <span class="chips">${g.items.map(chip).join("")}</span></li>`).join("")}</ul>
+        ${h.collection_calendar ? `<p class="note"><a href="${esc(h.collection_calendar.url)}" target="_blank" rel="noopener">${esc(h.collection_calendar.title)}</a> (PDF) · out by 6am on collection day</p>` : ""}
+      </section>` : ""}`;
+  }
+
+  const councillors = (h.councillors || []).map(c => `<a href="${esc(c.url)}" target="_blank" rel="noopener">${esc(c.name)}</a>`).join(", ") || "Unknown";
+  const reps = `<section class="card"><h2>Representatives</h2><dl>
+      <dt>Ward</dt><dd>${esc(h.ward || "Unknown")}</dd>
+      <dt>Councillor${(h.councillors || []).length > 1 ? "s" : ""}</dt><dd>${councillors}</dd>
+      <dt>MP</dt><dd>${esc(h.mp || "Unknown")}</dd>
+      <dt>Constituency</dt><dd>${esc(h.constituency || "Unknown")}</dd></dl></section>`;
+
+  const news = `<section class="card"><h2>Local news</h2><ul class="plain">${(h.news || []).map(n =>
+      `<li><a href="${esc(n.url)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="meta">${esc(n.date)}</div></li>`).join("") || "<li class='meta'>Nothing listed.</li>"}</ul></section>`;
+
+  const newEntries = Object.entries(DATA.new || {});
+  const changes = `<section class="card"><h2>New since last run</h2>${newEntries.length ? newEntries.map(([layer, items]) => `
+      <details><summary>${esc(layer)} <span class="meta">(${items.length})</span></summary><ul>${items.slice(0, 50).map(i =>
+        i.url ? `<li><a href="${esc(i.url)}" target="_blank" rel="noopener">${esc(i.name)}</a></li>`
+              : `<li>${esc(i.name)}${i.distance != null ? ` <span class="meta">${i.distance} km</span>` : ""}</li>`).join("")}
+        ${items.length > 50 ? `<li class="meta">and ${items.length - 50} more</li>` : ""}</ul></details>`).join("")
+      : `<p class="meta">Nothing new since the previous snapshot.</p>`}</section>`;
+
+  app.innerHTML = `
+    <header>
+      <div><h1>${esc(h.address || "My address")}</h1>
+        <div class="sub">Snapshot ${esc(fmt(fetched, { weekday: "short", day: "numeric", month: "short", year: "numeric" }))}${ageDays > 7 ? ` · <strong>${ageDays} days old</strong>` : ""}</div></div>
+      <a class="btn" href="map.html">Open map of nearby places →</a>
+    </header>
+    ${bins}
+    <div class="grid2">${reps}${news}</div>
+    ${changes}`;
+}
+render();
+</script>
+</body>
+</html>

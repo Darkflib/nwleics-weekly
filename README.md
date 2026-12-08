@@ -1,12 +1,14 @@
 # nwleics-weekly
 
-A weekly snapshot of [My North West Leicestershire](https://my.nwleics.gov.uk/) for one property, plus an interactive map of everything the council lists nearby: schools, listed buildings, archaeological sites, ancient monuments, conservation areas, libraries, museums, wards, litter bins and more.
+A weekly snapshot of [My North West Leicestershire](https://my.nwleics.gov.uk/) for one property: bin collection dates, councillors and local news on a small web page, plus an interactive map of everything the council lists nearby: schools, listed buildings, archaeological sites, ancient monuments, conservation areas, libraries, museums, wards, litter bins and more.
 
 It uses only the Python standard library, and no login or API key is needed.
 
 ## Example
 
-These examples use the council's own offices on Whitwick Road, Coalville, as the property. It's a public building, so the bin section is empty: commercial premises don't get household collections. A home address lists the next collection dates for each bin type.
+These examples use the council's own offices on Whitwick Road, Coalville, as the property. It's a public building, so the bin section is empty: commercial premises don't get household collections. A home address lists the upcoming collections grouped by day, coloured by container, with today and tomorrow highlighted.
+
+The terminal image is the script's real coloured output, rendered to SVG; only the prompt line was added.
 
 ![Terminal summary for Council Offices, Whitwick Road, Coalville](docs/terminal.svg)
 
@@ -31,9 +33,12 @@ Put that id in `.env` as `NWLEICS_PROPERTY_ID`. You can set `NWLEICS_ADDRESS` in
 Each run writes the following to `~/nwleics-data/` (change it with `NWLEICS_OUT` or `--out`):
 
 - `YYYY-MM-DD.json` and `latest.json`: bin collection dates, councillors, ward, MP, local news, and every map layer within `NWLEICS_RADIUS_KM` (default 20 km)
-- `map.html`: a self-contained map built from `map_template.html`. Open it in a browser. Tiles come from OpenStreetMap.
+- `index.html`: the summary page, built from `summary_template.html`. It shows the next collection and the bins it covers, the dates after that, your representatives, local news and what's new since the last run. Dates that have already passed are dropped when you view the page, and it works on a phone and in dark mode.
+- `map.html`: a self-contained map built from `map_template.html`. Tiles come from OpenStreetMap.
 
-The summary also lists anything that is new since the previous run.
+Open either page in a browser; each links to the other.
+
+The terminal summary is coloured when printed to a terminal. Use `--color always` or `--color never` to override, or set `NO_COLOR`. It also lists anything that is new since the previous run.
 
 Weekly with cron, Mondays at 07:00:
 
