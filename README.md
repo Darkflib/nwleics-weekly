@@ -46,6 +46,37 @@ Weekly with cron, Mondays at 07:00:
 0 7 * * 1 /usr/bin/python3 /path/to/nwleics_weekly.py --quiet
 ```
 
+On macOS, launchd is better: unlike cron, it runs a job missed while the Mac was asleep once it wakes. Save this as `~/Library/LaunchAgents/uk.nwleics.weekly.plist`, fixing the paths:
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>uk.nwleics.weekly</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/path/to/nwleics_weekly.py</string>
+    <string>--quiet</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>7</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>/Users/you/nwleics-data/launchd.log</string>
+  <key>StandardErrorPath</key><string>/Users/you/nwleics-data/launchd.log</string>
+</dict>
+</plist>
+```
+
+Then load it and, optionally, run it once now:
+
+```sh
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/uk.nwleics.weekly.plist
+launchctl kickstart gui/$(id -u)/uk.nwleics.weekly
+```
+
+To remove it, run `launchctl bootout gui/$(id -u)/uk.nwleics.weekly` and delete the file.
+
 ## How it works
 
 The site keys everything off a signed `my_location` cookie. It issues that cookie for any property id via `/location?put=<id>`. With the cookie set, the script reads:
