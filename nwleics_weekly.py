@@ -246,12 +246,30 @@ def diff_new(prev: dict | None, cur: dict) -> dict[str, list]:
     return new
 
 
+def display_name(r: dict, layer: dict) -> str:
+    """Some layers title every record with the layer's own name ("Litter Bin")
+    or leave it blank; use notes/location then. Same rule as nameRecords() in
+    map_template.html. Prefer
+    real titles even when repeated (six police desks are all "Coalville")."""
+    title = (r.get("title") or "").strip()
+    generic = layer.get("title", "").lower().removesuffix("s")  # "Litter Bins" -> "litter bin"
+    if title and title.lower() != generic:
+        return title
+    for k in ("notes", "location", "address"):
+        v = re.sub(r"\s+", " ", (r.get(k) or "").split("\n")[0]).strip()
+        if v:
+            return v if len(v) <= 80 else v[:77] + "..."
+    return title or layer.get("title", "?")
+
+
 def summarise(snap: dict, new: dict) -> str:
     h = snap["home"]
     lines = [f"NWLeics snapshot {snap['fetched_at']}", f"  {h['address']}", ""]
     lines.append("Bin collections:")
     for c in h["collections"]:
         lines.append(f"  {c['date'] or c['label']:<12} {c['type']}")
+    if not h["collections"]:
+        lines.append("  none listed (not a household collection address?)")
     lines.append("")
     names = ", ".join(c["name"] for c in h["councillors"]) or "?"
     lines.append(f"Ward: {h['ward']}   Councillor(s): {names}")
@@ -263,14 +281,17 @@ def summarise(snap: dict, new: dict) -> str:
             lines.append(f"  {layer['title']:<38} ERROR {layer['error']}")
         elif layer["results"]:
             r = layer["results"][0]
-            lines.append(f"  {layer['title']:<38} {r.get('title', '?')} ({r.get('distance', '?')} km)")
+            lines.append(f"  {layer['title']:<38} {display_name(r, layer)} ({r.get('distance', '?')} km)")
     if new:
         lines += ["", "New since last snapshot:"]
+        by_title = {l["title"]: l for l in snap["layers"].values()}
         for title, items in new.items():
             lines.append(f"  {title}:")
+            layer = by_title.get(title, {})
             for r in items[:10]:
+                name = display_name(r, layer) if layer else r.get("title", "?")
                 extra = f" ({r['distance']} km)" if "distance" in r else ""
-                lines.append(f"    - {r.get('title', '?')}{extra}")
+                lines.append(f"    - {name}{extra}")
     return "\n".join(lines)
 
 

@@ -92,15 +92,15 @@ const label = k => k.replace(/_$/, "").replace(/_/g, " ").replace(/^./, c => c.t
 const truthy = v => v !== null && v !== undefined && v !== "" && v !== "0" && v !== 0 && v !== false;
 const safeUrl = u => /^https?:\/\//i.test(u) ? u : (/^www\./i.test(u) ? "https://" + u : null);
 
-// Many council records share one generic title ("Archaeological Interest",
-// "Litter Bin") or have none; name those by their notes/location instead.
+// Some layers title every record with the layer's own name ("Archaeological
+// Interest", "Litter Bin") or leave it blank; name those by notes/location.
+// Real titles stay even when repeated. Same rule as display_name() in the script.
 function nameRecords(layer) {
-  const freq = {};
-  for (const r of layer.results) { const t = (r.title || "").trim(); freq[t] = (freq[t] || 0) + 1; }
+  const generic = layer.title.toLowerCase().replace(/s$/, "");
   for (const r of layer.results) {
     const t = (r.title || "").trim();
-    const fallback = [r.notes, r.location, (r.address || "").split("\n")[0]].map(v => (v || "").trim()).find(Boolean);
-    if ((!t || freq[t] > 3) && fallback) {
+    const fallback = [r.notes, r.location, (r.address || "").split("\n")[0]].map(v => (v || "").replace(/\s+/g, " ").trim()).find(Boolean);
+    if ((!t || t.toLowerCase() === generic) && fallback) {
       r._name = fallback.length > 80 ? fallback.slice(0, 77) + "…" : fallback;
       r._named_by = r.notes && r.notes.trim() === fallback ? "notes" : "other";
     } else {

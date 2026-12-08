@@ -4,6 +4,14 @@ A weekly snapshot of [My North West Leicestershire](https://my.nwleics.gov.uk/) 
 
 It uses only the Python standard library, and no login or API key is needed.
 
+## Example
+
+These examples use the council's own offices on Whitwick Road, Coalville, as the property. It's a public building, so the bin section is empty: commercial premises don't get household collections. A home address lists the next collection dates for each bin type.
+
+![Terminal summary for Council Offices, Whitwick Road, Coalville](docs/terminal.svg)
+
+![Map of places within 5 km of the Council Offices, with layer toggles and a nearest-first list](docs/map.jpg)
+
 ## Setup
 
 ```sh
